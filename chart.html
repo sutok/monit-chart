@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BTC/USDT チャート</title>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #131722; --grid: #1c2230; --border: #2a3245;
+    --text: #d1d4dc; --muted: #6b7280; --up: #26a69a; --down: #ef5350; --accent: #f7931a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: ui-monospace, "SF Mono", "Roboto Mono", Menlo, monospace;
+    min-height: 100vh; padding: clamp(10px, 3vw, 20px);
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  header {
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px 18px;
+    padding-bottom: 14px; border-bottom: 1px solid var(--grid); margin-bottom: 14px;
+  }
+  .symbol { font-size: clamp(18px, 5vw, 22px); font-weight: 700; letter-spacing: .5px; }
+  .symbol .btc { color: var(--accent); }
+  .symbol .q { color: var(--muted); }
+  .price { font-size: clamp(22px, 7vw, 30px); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .change { font-size: 13px; font-variant-numeric: tabular-nums; padding: 3px 9px; border-radius: 4px; }
+  .change.up { color: var(--up); background: rgba(38,166,154,.12); }
+  .change.down { color: var(--down); background: rgba(239,83,80,.12); }
+  .stats { margin-left: auto; display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 11px; color: var(--muted); }
+  .stats b { color: var(--text); font-weight: 600; display: block; font-size: 13px; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-bottom: 14px; }
+  .group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .group > .lbl { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+  .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button {
+    background: transparent; color: var(--muted); border: none; padding: 8px 14px;
+    font: inherit; font-size: 13px; cursor: pointer; transition: background .12s, color .12s; min-width: 44px;
+  }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #1a1206; font-weight: 700; }
+
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .tiles { grid-template-columns: 1fr; } }
+
+  .tile { background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; overflow: hidden; }
+  .tile h2 {
+    display: flex; align-items: baseline; gap: 8px;
+    font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase;
+    color: var(--muted); padding: 11px 13px 0;
+  }
+  .tile h2 .tf { color: var(--accent); font-size: 13px; }
+  .tile h2 .last { margin-left: auto; color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .tile .chart { width: 100%; height: clamp(240px, 38vh, 340px); }
+
+  .foot {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+    gap: 8px; margin-top: 14px; font-size: 11px; color: var(--muted);
+  }
+  .foot .src a { color: var(--muted); }
+  .foot button.refresh {
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 7px 16px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .foot button.refresh:hover { border-color: var(--accent); color: var(--accent); }
+  .err { color: var(--down); font-size: 12px; margin-top: 8px; min-height: 1em; }
+  .pulse { animation: p 1.4s ease-in-out infinite; }
+  @keyframes p { 0%,100%{opacity:1} 50%{opacity:.4} }
+  @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+
+  @media (max-width: 560px) {
+    .stats { width: 100%; margin-left: 0; justify-content: space-between; }
+    .group { width: 100%; justify-content: space-between; }
+    .seg { flex: 1; }
+    .seg button { flex: 1; padding: 10px 0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="symbol"><span class="btc">₿</span> BTC<span class="q">/USDT</span></div>
+    <div class="price pulse" id="price">読み込み中…</div>
+    <div class="change" id="change"></div>
+    <div class="stats">
+      <div>24h高値<b id="high">—</b></div>
+      <div>24h安値<b id="low">—</b></div>
+      <div>24h出来高<b id="vol">—</b></div>
+    </div>
+  </header>
+
+  <div class="controls">
+    <div class="group">
+      <span class="lbl">取引所</span>
+      <div class="seg" id="exchangeSeg">
+        <button data-ex="binance" aria-pressed="true">Binance</button>
+        <button data-ex="bybit">Bybit</button>
+        <button data-ex="okx">OKX</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="foot">
+    <span id="updated">—</span>
+    <span class="src">データ: <a id="srcLink" href="#" target="_blank" rel="noopener">Binance</a></span>
+    <button class="refresh" id="refresh">更新</button>
+  </div>
+  <div class="err" id="err"></div>
+</div>
+
+<script>
+const TF_LABEL = { "5m":"5分足", "15m":"15分足", "1h":"1時間足", "4h":"4時間足" };
+const TFS = ["5m", "15m", "1h", "4h"];
+
+const EX = {
+  binance: {
+    name: "Binance", home: "https://www.binance.com/en/trade/BTC_USDT",
+    tf: { "5m":"5m", "15m":"15m", "1h":"1h", "4h":"4h" },
+    async klines(tf) {
+      const r = await fetch(`https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=${this.tf[tf]}&limit=300`);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return (await r.json()).map(k => ({ time:k[0]/1000, open:+k[1], high:+k[2], low:+k[3], close:+k[4] }));
+    },
+    async ticker() {
+      const r = await fetch("https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT");
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const t = await r.json();
+      return { last:+t.lastPrice, pct:+t.priceChangePercent, high:+t.highPrice, low:+t.lowPrice, vol:+t.volume };
+    },
+  },
+  bybit: {
+    name: "Bybit", home: "https://www.bybit.com/trade/spot/BTC/USDT",
+    tf: { "5m":"5", "15m":"15", "1h":"60", "4h":"240" },
+    async klines(tf) {
+      const r = await fetch(`https://api.bybit.com/v5/market/kline?category=spot&symbol=BTCUSDT&interval=${this.tf[tf]}&limit=300`);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json();
+      if (j.retCode !== 0) throw new Error(j.retMsg || "retCode " + j.retCode);
+      return j.result.list.map(k => ({ time:+k[0]/1000, open:+k[1], high:+k[2], low:+k[3], close:+k[4] }))
+        .sort((a,b) => a.time - b.time);
+    },
+    async ticker() {
+      const r = await fetch("https://api.bybit.com/v5/market/tickers?category=spot&symbol=BTCUSDT");
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const t = (await r.json()).result.list[0];
+      return { last:+t.lastPrice, pct:+t.price24hPcnt*100, high:+t.highPrice24h, low:+t.lowPrice24h, vol:+t.volume24h };
+    },
+  },
+  okx: {
+    name: "OKX", home: "https://www.okx.com/trade-spot/btc-usdt",
+    tf: { "5m":"5m", "15m":"15m", "1h":"1H", "4h":"4H" },
+    async klines(tf) {
+      const r = await fetch(`https://www.okx.com/api/v5/market/candles?instId=BTC-USDT&bar=${this.tf[tf]}&limit=300`);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json();
+      if (j.code !== "0") throw new Error(j.msg || "code " + j.code);
+      return j.data.map(k => ({ time:+k[0]/1000, open:+k[1], high:+k[2], low:+k[3], close:+k[4] }))
+        .sort((a,b) => a.time - b.time);
+    },
+    async ticker() {
+      const r = await fetch("https://www.okx.com/api/v5/market/ticker?instId=BTC-USDT");
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const t = (await r.json()).data[0];
+      return { last:+t.last, pct:(+t.last - +t.open24h)/+t.open24h*100, high:+t.high24h, low:+t.low24h, vol:+t.vol24h };
+    },
+  },
+};
+
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n).toLocaleString("en-US", { minimumFractionDigits:2, maximumFractionDigits:2 });
+
+const tilesEl = $("tiles");
+const tiles = {};
+for (const tf of TFS) {
+  const card = document.createElement("div");
+  card.className = "tile";
+  card.innerHTML =
+    `<h2><span class="tf">${tf.toUpperCase()}</span> ${TF_LABEL[tf]}<span class="last" id="last-${tf}">—</span></h2>` +
+    `<div class="chart" id="chart-${tf}"></div>`;
+  tilesEl.appendChild(card);
+
+  const el = card.querySelector(".chart");
+  const chart = LightweightCharts.createChart(el, {
+    width: el.clientWidth, height: el.clientHeight,
+    layout: { background: { color: "#131722" }, textColor: "#a3a8b3", fontFamily: "ui-monospace, monospace" },
+    grid: { vertLines: { color: "#1c2230" }, horzLines: { color: "#1c2230" } },
+    rightPriceScale: { borderColor: "#2a3245" },
+    timeScale: { borderColor: "#2a3245", timeVisible: true, secondsVisible: false },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+  });
+  const series = chart.addCandlestickSeries({
+    upColor:"#26a69a", downColor:"#ef5350", borderUpColor:"#26a69a",
+    borderDownColor:"#ef5350", wickUpColor:"#26a69a", wickDownColor:"#ef5350",
+  });
+  new ResizeObserver(() => chart.resize(el.clientWidth, el.clientHeight)).observe(el);
+  tiles[tf] = { chart, series, lastEl: card.querySelector(`#last-${tf}`), initialized: false };
+}
+
+let exchange = "binance";
+
+async function loadTile(ex, tf) {
+  const t = tiles[tf];
+  try {
+    const candles = await ex.klines(tf);
+    const ts = t.chart.timeScale();
+    // 更新前の表示範囲を「時間」で保存（足が増減してもズーム位置が正確に維持される）
+    const prevRange = t.initialized ? ts.getVisibleRange() : null;
+    t.series.setData(candles);
+    if (!t.initialized) {
+      ts.fitContent();
+      t.initialized = true;
+    } else if (prevRange) {
+      // データ反映後の描画完了を待ってから復元（直後だと効かない場合がある）
+      requestAnimationFrame(() => {
+        try { ts.setVisibleRange(prevRange); } catch (_) {}
+      });
+    }
+    const lastClose = candles[candles.length - 1]?.close;
+    if (lastClose != null) t.lastEl.textContent = "$" + fmt(lastClose);
+    return true;
+  } catch (e) {
+    t.lastEl.textContent = "取得失敗";
+    return e;
+  }
+}
+
+async function refreshAll() {
+  $("err").textContent = "";
+  const ex = EX[exchange];
+  $("srcLink").textContent = ex.name;
+  $("srcLink").href = ex.home;
+
+  const results = await Promise.all([
+    ...TFS.map(tf => loadTile(ex, tf)),
+    ex.ticker().then(t => ({ ok:true, t })).catch(e => ({ ok:false, e })),
+  ]);
+  const tickerRes = results.pop();
+
+  if (tickerRes.ok) {
+    const t = tickerRes.t;
+    const priceEl = $("price");
+    priceEl.textContent = "$" + fmt(t.last);
+    priceEl.classList.remove("pulse");
+    const chEl = $("change");
+    chEl.textContent = (t.pct >= 0 ? "▲ +" : "▼ ") + t.pct.toFixed(2) + "% (24h)";
+    chEl.className = "change " + (t.pct >= 0 ? "up" : "down");
+    $("high").textContent = "$" + fmt(t.high);
+    $("low").textContent  = "$" + fmt(t.low);
+    $("vol").textContent  = Number(t.vol).toLocaleString("en-US", { maximumFractionDigits:0 }) + " BTC";
+  }
+
+  const failed = results.some(r => r !== true) || !tickerRes.ok;
+  if (failed) {
+    $("err").textContent = `${ex.name} の一部データ取得に失敗しました。地域制限や一時的な障害の可能性があります。別の取引所をお試しください。`;
+  }
+  $("updated").textContent = `${ex.name}・最終更新 ` + new Date().toLocaleTimeString("ja-JP");
+}
+
+$("exchangeSeg").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  [...e.currentTarget.querySelectorAll("button")].forEach(b => b.setAttribute("aria-pressed", b === btn));
+  exchange = btn.dataset.ex;
+  refreshAll();
+});
+$("refresh").addEventListener("click", refreshAll);
+
+refreshAll();
+setInterval(refreshAll, 30000);
+</script>
+</body>
+</html>
